@@ -11,12 +11,13 @@ const templates = fileURLToPath(new URL('../templates/', import.meta.url));
 
 function parseArgs([command, ...args]) {
   if (command !== 'init' && command !== 'check') {
-    throw new Error('Usage: scope-gate init [dir] [--force] or scope-gate check [dir] [--staged] [--max-files=8] [--max-lines=400]');
+    throw new Error('Usage: scope-gate init [dir] [--force] [--ai-native] or scope-gate check [dir] [--staged] [--max-files=8] [--max-lines=400]');
   }
-  const options = { command, staged: false, force: false, maxFiles: 8, maxLines: 400 };
+  const options = { command, staged: false, force: false, aiNative: false, maxFiles: 8, maxLines: 400 };
   let dir;
   for (const arg of args) {
     if (command === 'init' && arg === '--force') options.force = true;
+    else if (command === 'init' && arg === '--ai-native') options.aiNative = true;
     else if (command === 'check' && arg === '--staged') options.staged = true;
     else if (command === 'check' && /^--max-(files|lines)=\d+$/.test(arg)) {
       const [flag, raw] = arg.split('=');
@@ -30,9 +31,10 @@ function parseArgs([command, ...args]) {
   return { ...options, dir: resolve(dir ?? '.') };
 }
 
-function init({ dir, force }) {
+function init({ dir, force, aiNative }) {
   mkdirSync(dir, { recursive: true });
-  for (const name of documents) {
+  const names = aiNative ? [...documents, 'GOLDEN_SCENARIOS.md'] : documents;
+  for (const name of names) {
     const target = join(dir, name);
     try {
       if (force) {

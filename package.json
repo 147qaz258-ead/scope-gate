@@ -1,6 +1,6 @@
 {
   "name": "scope-gate",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Keep early projects focused with a mock-first contract and Git scope checks.",
   "license": "MIT",
   "type": "module",

@@ -95,6 +95,25 @@ test('init creates both templates, preserves edits, and supports --force', (t) =
   assert.equal(readFileSync(join(target, 'PARKING_LOT.md'), 'utf8'), initialParking);
 });
 
+test('init --ai-native opts into the golden scenarios template and honors --force', (t) => {
+  const dir = fixture(t);
+  const golden = 'GOLDEN_SCENARIOS.md';
+  const original = readFileSync(new URL('../templates/' + golden, import.meta.url), 'utf8');
+  expect(gate(dir, 'init'), 0);
+  assert.throws(() => readFileSync(join(dir, golden)), { code: 'ENOENT' });
+  expect(gate(dir, 'init', '--ai-native'), 0, /GOLDEN_SCENARIOS\.md/);
+  assert.equal(readFileSync(join(dir, golden), 'utf8'), original);
+  git(dir, 'init', '--quiet');
+  expect(gate(dir, 'check'), 0, /PASS STAGE_1_UNVERIFIED/);
+  write(dir, golden, 'Custom golden scenarios\n');
+  expect(gate(dir, 'init', '--ai-native'), 0);
+  expect(gate(dir, 'init', '--force'), 0);
+  assert.equal(readFileSync(join(dir, golden), 'utf8'), 'Custom golden scenarios\n');
+  expect(gate(dir, 'init', '--ai-native', '--force'), 0);
+  assert.equal(readFileSync(join(dir, golden), 'utf8'), original);
+  expect(gate(dir, 'check', '--ai-native'), 1, /Unexpected argument: --ai-native/);
+});
+
 test('check blocks a missing contract', (t) => {
   const dir = repo(t);
   rmSync(join(dir, 'MVP_CONTRACT.md'));

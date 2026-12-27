@@ -1,6 +1,6 @@
 # scope-gate
 
-Validate one interaction before building the platform around it. A typical spec says what to build; scope-gate also records what not to build yet. It pairs Agent Skills and repository rules with a deterministic diff check.
+Validate one interaction before building the platform around it. A typical spec says what to build; scope-gate also records what not to build yet. It pairs Agent Skills and repository rules with a deterministic diff check. v0.2 also addresses heuristic creep: piling up hand-coded judgment rules instead of fixing how the model understands and decides.
 
 ## Install from this checkout
 
@@ -15,13 +15,26 @@ scope-gate init
 scope-gate check
 ```
 
-`init [dir]` creates the contract and parking lot. It skips existing files unless you pass `--force`. Merge [the rule snippet](templates/AGENTS.snippet.md) into your project's `AGENTS.md`. Make the [three Skills](skills) available through your agent's skill installation mechanism, or have it read the relevant `SKILL.md` directly.
+`init [dir]` creates the contract and parking lot. It skips existing files unless you pass `--force`. Merge [the rule snippet](templates/AGENTS.snippet.md) into your project's `AGENTS.md`. Make the [four Skills](skills) available through your agent's skill installation mechanism, or have it read the relevant `SKILL.md` directly.
 
 ## The workflow
 
 1. **Kickoff.** Challenge the idea. Pick one user interaction and one pass/fail test. Put everything else in the parking lot.
 2. **Mock slice.** Use fixtures or stubs for the parked boundaries. Deliver one runnable path from user action to outcome.
 3. **Audit and verify.** Run the gate, cut anything that doesn't support the path, and have a human run the verification test. Only then mark the checklist complete. Review parked features one at a time before unfreezing them.
+
+## For AI-native projects
+
+Run `scope-gate init --ai-native` to also create [`GOLDEN_SCENARIOS.md`](templates/GOLDEN_SCENARIOS.md). Plain `init` still creates only the contract and parking lot. Existing files are preserved unless you opt in to `--force`.
+
+Keep the body thin: code prepares context, validates and carries out a small output protocol, and enforces safety limits. The central model decides what is relevant, when to act, and how to respond. Don't patch semantic mistakes with keyword rules or hand-tuned scores.
+
+- **Kickoff** defines 3–5 negative guardrails, a small set of output states, and 5–10 replayable golden scenarios.
+- **Mock slice** makes one interaction runnable with fixtures before expanding scope.
+- **Scope audit** runs the gate and reviews recent changes for hand-coded decisions that belong in the model.
+- **Trajectory triage** reviews a context snapshot, the model's decision, and human feedback. Fix noisy or missing context for a Sense Issue; improve examples or strategy for a Brain Issue. Turn useful failures into replayable cases.
+
+This workflow is opt-in. `check` does not require golden scenarios or statically analyze heuristics.
 
 ## What the gate checks
 
