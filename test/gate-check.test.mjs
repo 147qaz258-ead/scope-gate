@@ -189,3 +189,67 @@ test('an empty verification section cannot report the verified stage', (t) => {
   expect(result, 1, /\bBLOCKED\b/);
   assert.doesNotMatch(result.output, /STAGE_2_VERIFIED/);
 });
+
+const shadowWarning = /WARN: Shadow\/Duplicate module detected/;
+
+test('verified staged changes still have file and line limits unless explicitly allowed', (t) => {
+  const dir = repo(t);
+  write(dir, 'MVP_CONTRACT.md', contract('x'));
+  write(dir, 'core.js', 'const calendar = true;\n'.repeat(401));
+  for (let i = 0; i < 8; i++) write(dir, 'slice-' + i + '.js', 'export {};\n');
+  git(dir, 'add', '.');
+  expect(gate(dir, 'check', '--staged'), 1, /BLOCKED/, /STAGE_2_VERIFIED/, /file/i, /line/i);
+  expect(gate(dir, 'check', '--staged', '--allow-large'), 0, /PASS/, /STAGE_2_VERIFIED/);
+});
+
+test('cross-directory business modules warn by default and block in strict mode', (t) => {
+  const dir = repo(t);
+  for (const folder of ['host', 'firmware']) {
+    mkdirSync(join(dir, folder));
+    write(dir, folder + '/proactive_engine.py', 'active = True\n');
+  }
+  expect(gate(dir, 'check'), 0, /PASS/, shadowWarning,
+    /host[\\/]proactive_engine\.py/, /firmware[\\/]proactive_engine\.py/);
+  expect(gate(dir, 'check', '--strict-shadows'), 1, /BLOCKED/, shadowWarning);
+  expect(gate(dir, 'check', '--strict-shadows', '--allow-large'), 1, /BLOCKED/, shadowWarning);
+});
+
+test('generic stems, tests, archived sources, and nonsource files do not cause shadow warnings', (t) => {
+  const dir = repo(t);
+  for (const folder of ['host', 'firmware']) {
+    mkdirSync(join(dir, folder, 'archive'), { recursive: true });
+    for (const name of ['index.js', 'utils.py', 'engine.test.js', 'flow_spec.py', 'engine.md']) {
+      write(dir, folder + '/' + name, 'fixture\n');
+    }
+    write(dir, folder + '/archive/duplicate.py', 'fixture\n');
+  }
+  const result = gate(dir, 'check', '--strict-shadows', '--allow-large');
+  expect(result, 0, /PASS/);
+  assert.doesNotMatch(result.output, shadowWarning);
+});
+
+test('allow-large does not unfreeze Stage 1 keywords', (t) => {
+  const dir = repo(t);
+  write(dir, 'core.js', 'const oauth = true;\n');
+  expect(gate(dir, 'check', '--max-lines=0', '--allow-large'), 1,
+    /BLOCKED/, /STAGE_1_UNVERIFIED/, /oauth/i);
+});
+
+test('staged shadow checks reflect the index, including staged removal', (t) => {
+  const dir = repo(t);
+  for (const folder of ['host', 'firmware']) {
+    mkdirSync(join(dir, folder));
+    write(dir, folder + '/proactive_engine.py', 'active = True\n');
+  }
+  const beforeStage = gate(dir, 'check', '--staged', '--strict-shadows');
+  expect(beforeStage, 0, /PASS/);
+  assert.doesNotMatch(beforeStage.output, shadowWarning);
+  git(dir, 'add', '.');
+  expect(gate(dir, 'check', '--staged', '--strict-shadows'), 1, shadowWarning);
+  rmSync(join(dir, 'firmware', 'proactive_engine.py'));
+  expect(gate(dir, 'check', '--staged', '--strict-shadows'), 1, shadowWarning);
+  git(dir, 'add', '-u');
+  const clean = gate(dir, 'check', '--staged', '--strict-shadows');
+  expect(clean, 0, /PASS/);
+  assert.doesNotMatch(clean.output, shadowWarning);
+});

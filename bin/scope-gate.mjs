@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { spawnSync } from 'node:child_process';
 import {
-  constants, copyFileSync, lstatSync, mkdirSync, readFileSync, statSync,
+  constants, copyFileSync, lstatSync, mkdirSync, readFileSync, readdirSync, statSync,
 } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -11,14 +11,16 @@ const templates = fileURLToPath(new URL('../templates/', import.meta.url));
 
 function parseArgs([command, ...args]) {
   if (command !== 'init' && command !== 'check') {
-    throw new Error('Usage: scope-gate init [dir] [--force] [--ai-native] or scope-gate check [dir] [--staged] [--max-files=8] [--max-lines=400]');
+    throw new Error('Usage: scope-gate init [dir] [--force] [--ai-native] or scope-gate check [dir] [--staged] [--max-files=8] [--max-lines=400] [--allow-large] [--strict-shadows]');
   }
-  const options = { command, staged: false, force: false, aiNative: false, maxFiles: 8, maxLines: 400 };
+  const options = { command, staged: false, force: false, aiNative: false, allowLarge: false, strictShadows: false, maxFiles: 8, maxLines: 400 };
   let dir;
   for (const arg of args) {
     if (command === 'init' && arg === '--force') options.force = true;
     else if (command === 'init' && arg === '--ai-native') options.aiNative = true;
     else if (command === 'check' && arg === '--staged') options.staged = true;
+    else if (command === 'check' && arg === '--allow-large') options.allowLarge = true;
+    else if (command === 'check' && arg === '--strict-shadows') options.strictShadows = true;
     else if (command === 'check' && /^--max-(files|lines)=\d+$/.test(arg)) {
       const [flag, raw] = arg.split('=');
       const value = Number(raw);
@@ -169,7 +171,7 @@ function addedUntrackedLines(dir, path) {
   return lines(text).map((line, index) => [index + 1, line]);
 }
 
-function changeReport({ dir, staged, maxFiles, maxLines }, keywords) {
+function changeReport({ dir, staged, maxFiles, maxLines, allowLarge }, keywords) {
   const diff = ['diff', ...(staged ? ['--cached'] : []), '--relative', '--no-renames',
     '--no-ext-diff', '--no-textconv', '--no-color'];
   const splitPaths = (value) => value.split('\0').filter(Boolean);
@@ -185,7 +187,7 @@ function changeReport({ dir, staged, maxFiles, maxLines }, keywords) {
       '--output-indicator-old=-', '--output-indicator-context= ', '--', path,
     ]));
     addedCount += added.length;
-    if (documents.includes(path)) continue;
+    if (!keywords.length || documents.includes(path)) continue;
     for (const [line, content] of added) {
       const lower = content.toLowerCase();
       for (const keyword of keywords) {
@@ -197,9 +199,57 @@ function changeReport({ dir, staged, maxFiles, maxLines }, keywords) {
     }
   }
   const errors = [...hits.values()];
-  if (changes.size > maxFiles) errors.push(changes.size + ' changed files exceeds the limit of ' + maxFiles + '. Split the change.');
-  if (addedCount > maxLines) errors.push(addedCount + ' added lines exceeds the limit of ' + maxLines + '. Cut scope or split the change.');
+  if (!allowLarge && changes.size > maxFiles) errors.push(changes.size + ' changed files exceeds the limit of ' + maxFiles + '. Split the change.');
+  if (!allowLarge && addedCount > maxLines) errors.push(addedCount + ' added lines exceeds the limit of ' + maxLines + '. Cut scope or split the change.');
   return { errors, summary: changes.size + ' changed files, ' + addedCount + ' added lines' };
+}
+
+
+const ignoredDirs = new Set('.git node_modules dist build target __pycache__ .venv archive archives vendor coverage .cache .next .output'.split(' '));
+const commonStems = new Set('index main mod lib app utils helpers types config constants __init__'.split(' '));
+const sourceExts = new Set('js jsx mjs cjs ts tsx mts cts py pyw rs go c h cc cpp cxx hpp cs java kt kts swift rb php lua dart ex exs erl hrl scala sh bash zsh ps1 vue svelte zig ino fs fsx r sql m mm groovy gradle'.split(' '));
+
+function ignoredPath(path) {
+  return path.split('/').slice(0, -1).some((part) => ignoredDirs.has(part.toLowerCase()));
+}
+
+function* workingFiles(dir, prefix = '') {
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const path = prefix + entry.name;
+    if (entry.isFile()) yield path;
+    else if (entry.isDirectory() && !ignoredDirs.has(entry.name.toLowerCase())) {
+      yield* workingFiles(join(dir, entry.name), path + '/');
+    }
+  }
+}
+
+function* indexFiles(dir) {
+  for (const record of gitOutput(dir, ['ls-files', '--stage', '-z', '--', '.']).split('\0')) {
+    const tab = record.indexOf('\t');
+    if (tab > 0 && /^100[0-7]{3} [0-9a-f]+ 0$/.test(record.slice(0, tab))) {
+      yield record.slice(tab + 1);
+    }
+  }
+}
+
+function shadowWarnings(dir, staged) {
+  const byStem = new Map();
+  for (const path of staged ? indexFiles(dir) : workingFiles(dir)) {
+    if (ignoredPath(path)) continue;
+    const slash = path.lastIndexOf('/');
+    const name = path.slice(slash + 1).toLowerCase();
+    const dot = name.lastIndexOf('.');
+    if (dot < 1 || !sourceExts.has(name.slice(dot + 1)) || name.endsWith('.d.ts')) continue;
+    const stem = name.slice(0, dot);
+    if (commonStems.has(stem) || /test|spec/.test(stem)) continue;
+    if (!byStem.has(stem)) byStem.set(stem, []);
+    byStem.get(stem).push(path);
+  }
+  return [...byStem.keys()].sort().flatMap((stem) => {
+    const paths = byStem.get(stem);
+    if (new Set(paths.map((path) => path.slice(0, path.lastIndexOf('/') + 1))).size < 2) return [];
+    return ['WARN: Shadow/Duplicate module detected (' + stem + '):\n  - ' + paths.sort().join('\n  - ')];
+  });
 }
 
 function check(options) {
@@ -213,14 +263,13 @@ function check(options) {
     throw new Error('MVP_CONTRACT.md exceeds 80 lines (' + contractLines.length + '). Shorten it to one page.');
   }
   const stage = verificationStage(contractLines);
-  const keywords = frozenKeywords(parking);
-  if (stage === 'STAGE_2_VERIFIED' || !inGit) {
-    const note = inGit ? 'verification complete; Stage 1 diff guards are off' : 'not in a Git worktree; diff checks skipped';
-    console.log('PASS ' + stage + ' (' + note + ')');
-    return 0;
-  }
-  const { errors, summary } = changeReport(options, keywords);
+  const keywords = stage === 'STAGE_1_UNVERIFIED' ? frozenKeywords(parking) : [];
+  const { errors, summary } = inGit ? changeReport(options, keywords) :
+    { errors: [], summary: 'not in a Git worktree; diff checks skipped' };
+  const warnings = shadowWarnings(dir, staged);
+  if (options.strictShadows && warnings.length) errors.push('Resolve shadow modules or rerun without --strict-shadows.');
   console.log((errors.length ? 'BLOCKED ' : 'PASS ') + stage + ' (' + summary + ')');
+  for (const warning of warnings) console.log(warning);
   for (const error of errors) console.log('- ' + error);
   return errors.length ? 1 : 0;
 }
