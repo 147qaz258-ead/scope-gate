@@ -1,22 +1,27 @@
-## Scope gate
+## Requirement Chain First
 
-- Read `MVP_CONTRACT.md` and `PARKING_LOT.md` before planning or coding.
-- Challenge proposed work against the one core interaction. Say what assumption might fail and what evidence would change your mind. Don't use praise or agreement instead of analysis.
-- Until the human signs off, build only the mock slice. Don't implement parked work or prepare architecture for it. Never check a box on the human's behalf.
-- Run `scope-gate check` before handing off; use `scope-gate check --staged` to review the commit. Fix the scope issue rather than deleting keywords or raising limits to make a check pass.
-- After signoff, review frozen items individually. Passing the gate is not blanket approval to build them.
+- Trace input, processing, execution, real feedback, and recovery before coding.
+- Deliver and test that chain. Don't substitute a mock, preview, or animation for required execution.
+- Don't invent gates, repeated approvals, or limits. Preserve authorization, transaction integrity, hardware interlocks, and emergency stops. Keep business tolerances separate from hard protection.
 
-## Central Intelligence & Anti-Hardcoding Boundary
+## Core Engineering Rules
 
-For AI-native interactions, keep the body thin and the brain central:
+- Give each module, service, and method one job. Don't duplicate controllers or entry points.
+- Prefer the simplest end state. Delete replaced code, branches, and shims. Keep only required compatibility; get approval for breaking migrations.
+- Fix the root cause in the existing architecture. Don't hide it behind special-case branches or bypasses.
+- Ban `any` in TypeScript. Fix compiler and type errors. Define input and output shapes in dynamic code.
+- Cut speculative abstractions and extension points. Keep the design easy to explain.
+- Verify critical APIs, protocols, schemas, payment flows, and drivers in source or authoritative docs. Stop and ask if evidence is missing.
 
-- Senses: assemble clean, relevant context. Hands: validate and render or execute the finite output protocol. Safety belts: enforce permissions, rate limits, retries, format checks, and loop bounds in code.
-- The central model owns semantic judgments such as relevance, priority, timing, and tone. Don't substitute business branches, keyword or regex rules, or hand-tuned scores for those decisions.
-- Turn bad experiences into replayable scenarios. Inspect the context sent, observable decision, and actual feedback before changing behavior. Fix the context or the model strategy, not the symptom with a code exception.
+## Direct Compliance
 
-## Commit & Wiring Discipline
+- Inspect the real code path. Implement the agreed slice. Commit one reviewable change.
+- Cite the producer, reachable executor, and persisted state transition at `file:line`. Don't count display-only readers.
+- Keep the declared runtime in charge. Remove superseded routes in the same change.
+- Run `scope-gate check` at handoff. Run `commit-gate` and respect the staged check. Get approval for `--allow-large`.
 
-- Commit one reviewable slice at a time. Run the commit-gate Skill and respect the staged check; use `--allow-large` only with explicit human approval.
-- For async work, show the producer, reachable executor, and persisted state transition at `file:line`. A UI that only displays a queued item does not close the loop.
-- When changing architecture, delete replaced code or move it into an isolated archive in the same commit. Do not leave two active implementations.
-- Keep the declared runtime in the execution path. Do not quietly bypass it with a parallel router, custom orchestrator, or temporary subprocess.
+## Scope & Decision Discipline
+
+- Read the MVP contract and parking lot. Park work outside the core interaction.
+- Mock only agreed boundaries. Leave verification to the human. Unfreeze items individually.
+- Keep semantic judgment in the model and hard controls in code. Replay failures; fix context or model strategy, not symptoms.

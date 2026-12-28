@@ -1,15 +1,12 @@
 ---
 name: mock-slice
-description: Build the thinnest runnable path for an agreed MVP before human validation, replacing peripheral systems with fixtures or stubs.
+description: Build one runnable Stage 1 interaction with stubs only at agreed boundaries.
 ---
 
 # Mock slice
 
-Use after kickoff defines one core interaction and before human verification. Read `MVP_CONTRACT.md` and `PARKING_LOT.md` before touching code. If they are missing or unresolved, stop and establish the contract first.
+1. Read `MVP_CONTRACT.md` and `PARKING_LOT.md`. Stop if the contract is absent or unresolved.
+2. Build one path from real user input to observable result. Stub only approved Stage 1 boundaries. Do not add a database, complex auth, multi-source sync, or future abstractions unless required. Keep actual safety and permission boundaries.
+3. Exercise the human entry point. Never present a stub as real execution or sign off for the human.
 
-1. Trace one path from user action to observable result.
-2. Use static JSON, a local file, or a minimal stub for every mocked boundary. Do not add a real database, complex auth, multi-source sync, or extension abstractions for later.
-3. Build only that path and exercise it through the same entry point the human will use. Keep it runnable today.
-4. Report observed behavior. Do not mark verification checkboxes yourself.
-
-Output: Run command; action to take; expected result; mocked boundaries; any gap in what you verified.
+Return `PASS` only if the scoped path ran and produced the expected result; otherwise return `BLOCKED`. Give the command, action, observed result, mocks, and evidence gaps.
