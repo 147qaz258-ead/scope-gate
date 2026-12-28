@@ -1,6 +1,6 @@
 # Parking Lot
 
-One frozen item per bullet. End each bullet with `[keywords: first, second]`.
+End each frozen bullet with a keyword list, as shown below.
 Pick specific, comma-separated literal strings; matches ignore case.
 Replace the sample below with your actual frozen items.
 After human verification, review each item before removing it from this list.
