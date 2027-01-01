@@ -15,13 +15,16 @@
 
 ## Direct Compliance
 
-- Inspect the real code path. Implement the agreed slice. Commit one reviewable change.
+- Use one worktree and one execution agent. No extra Git worktrees or background parallel agent branches without explicit, per-use human approval.
+- Inspect the real code path. Implement only the human-approved slice and exact touch list. Stop after kickoff READY; stop again if implementation needs any unlisted path.
 - Cite the producer, reachable executor, and persisted state transition at `file:line`. Don't count display-only readers.
 - Keep the declared runtime in charge. Remove superseded routes in the same change.
-- Run `scope-gate check` at handoff. Run `commit-gate` and respect the staged check. Get approval for `--allow-large`.
+- Run `scope-gate check` at handoff. Run `scope-audit` and `commit-gate` read-only against freshly read disk/index, actual commands and `file:line` evidence; report PASS/READY or BLOCKED. Get approval for `--allow-large`.
+- Human approval is mandatory for architecture release and final submission. No commit or push before it; self-review is not approval.
 
 ## Scope & Decision Discipline
 
 - Read the MVP contract and parking lot. Park work outside the core interaction.
-- Mock only agreed boundaries. Leave verification to the human. Unfreeze items individually.
+- Mock only agreed boundaries; unmock in Stage 2+ slices. Leave verification to the human. Unfreeze items individually.
 - Keep semantic judgment in the model and hard controls in code. Replay failures; fix context or model strategy, not symptoms.
+- Use `train-gate` only for dataset, training/fine-tuning/RL or model evaluation slices.

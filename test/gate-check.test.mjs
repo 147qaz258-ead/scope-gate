@@ -253,3 +253,104 @@ test('staged shadow checks reflect the index, including staged removal', (t) => 
   expect(clean, 0, /PASS/);
   assert.doesNotMatch(clean.output, shadowWarning);
 });
+
+function withPlan(text, ...paths) {
+  return text.replace('## Verification Gate', [
+    '## Slice Plan', ...paths.map((path) => '- File: \x60' + path + '\x60'),
+    '- Wiring: entry -> executor -> state.', '', '## Verification Gate',
+  ].join('\n'));
+}
+
+test('training card is opt-in, combines with ai-native, and preserves edits', (t) => {
+  const dir = fixture(t);
+  const card = 'TRAIN_CARD.md';
+  const original = readFileSync(new URL('../templates/' + card, import.meta.url), 'utf8');
+  expect(gate(dir, 'init'), 0);
+  assert.throws(() => readFileSync(join(dir, card)), { code: 'ENOENT' });
+  expect(gate(dir, 'init', '--training', '--ai-native'), 0, /Wrote TRAIN_CARD\.md/, /Wrote GOLDEN_SCENARIOS\.md/);
+  assert.equal(readFileSync(join(dir, card), 'utf8'), original);
+  write(dir, card, 'Custom training card\n');
+  expect(gate(dir, 'init', '--training'), 0, /Skipped TRAIN_CARD\.md/);
+  assert.equal(readFileSync(join(dir, card), 'utf8'), 'Custom training card\n');
+  expect(gate(dir, 'init', '--training', '--force'), 0);
+  assert.equal(readFileSync(join(dir, card), 'utf8'), original);
+  git(dir, 'init', '--quiet');
+  expect(gate(dir, 'check'), 0, /PASS STAGE_1_UNVERIFIED/);
+  expect(gate(dir, 'check', '--training'), 1, /Unexpected argument: --training/);
+});
+
+test('approved exact files pass but additional tracked or untracked files block both stages', (t) => {
+  for (const state of [' ', 'x']) {
+    const dir = repo(t, { 'core.js': 'const a = 1;\n', 'old.js': 'export {};\n' });
+    write(dir, 'MVP_CONTRACT.md', withPlan(contract(state), 'MVP_CONTRACT.md', 'core.js', 'new file.js'));
+    write(dir, 'core.js', 'const a = 2;\n');
+    write(dir, 'new file.js', 'export {};\n');
+    expect(gate(dir, 'check'), 0, /PASS/);
+    git(dir, 'add', '.');
+    expect(gate(dir, 'check', '--staged'), 0, /PASS/);
+    write(dir, 'extra.js', 'export {};\n');
+    rmSync(join(dir, 'old.js'));
+    expect(gate(dir, 'check', '--allow-large'), 1, /BLOCKED/, /Scope Diff Check: extra\.js/, /Scope Diff Check: old\.js/);
+    git(dir, 'add', '.');
+    expect(gate(dir, 'check', '--staged', '--allow-large'), 1, /BLOCKED/, /Scope Diff Check: extra\.js/, /Scope Diff Check: old\.js/);
+  }
+});
+
+test('staged whitelist reads staged contract, not a self-expanded working copy', (t) => {
+  const dir = repo(t, { 'core.js': 'export {};\n' });
+  write(dir, 'MVP_CONTRACT.md', withPlan(contract('x'), 'MVP_CONTRACT.md'));
+  write(dir, 'core.js', 'export const next = 1;\n');
+  git(dir, 'add', '.');
+  write(dir, 'MVP_CONTRACT.md', withPlan(contract('x'), 'MVP_CONTRACT.md', 'core.js'));
+  expect(gate(dir, 'check', '--staged'), 1, /BLOCKED/, /Scope Diff Check: core\.js/);
+  expect(gate(dir, 'check'), 0, /PASS/);
+});
+
+test('rename checks both old and new paths; exact whitelist is not a directory prefix', (t) => {
+  const dir = repo(t, { 'old.js': 'export {};\n' });
+  write(dir, 'MVP_CONTRACT.md', withPlan(contract('x'), 'MVP_CONTRACT.md', 'new.js', 'src'));
+  git(dir, 'mv', 'old.js', 'new.js');
+  git(dir, 'add', 'MVP_CONTRACT.md');
+  expect(gate(dir, 'check', '--staged'), 1, /Scope Diff Check: old\.js/);
+  mkdirSync(join(dir, 'src'));
+  write(dir, 'src/core.js', 'export {};\n');
+  expect(gate(dir, 'check'), 1, /Scope Diff Check: src\/core\.js/);
+});
+
+test('malformed, empty and fenced Slice Plan entries cannot authorize changes', (t) => {
+  const dir = repo(t);
+  for (const path of ['../core.js', 'src/*', '/core.js', 'src\\core.js']) {
+    write(dir, 'MVP_CONTRACT.md', withPlan(contract(), path));
+    expect(gate(dir, 'check'), 1, /Invalid Slice Plan File entry/);
+  }
+  write(dir, 'MVP_CONTRACT.md', withPlan(contract()));
+  expect(gate(dir, 'check'), 1, /Slice Plan has no File entries/);
+  write(dir, 'MVP_CONTRACT.md', withPlan(contract(), 'MVP_CONTRACT.md').replace(
+    '- Wiring:', '~~~md\n- File: \x60extra.js\x60\n~~~\n- Wiring:'));
+  write(dir, 'extra.js', 'export {};\n');
+  expect(gate(dir, 'check'), 1, /Scope Diff Check: extra\.js/);
+});
+
+test('six skills and templates retain compact formats and documented fields', () => {
+  for (const name of ['kickoff', 'mock-slice', 'trajectory-triage', 'scope-audit', 'commit-gate', 'train-gate']) {
+    const body = readFileSync(new URL('../skills/' + name + '/SKILL.md', import.meta.url), 'utf8');
+    assert.match(body, new RegExp('^---\\r?\\nname: ' + name + '\\r?\\ndescription: [^\\r\\n]+\\r?\\n---\\r?\\n'));
+    assert.ok(body.replace(/\r?\n$/, '').split(/\r?\n/).length <= 30, name);
+  }
+  for (const [name, limit] of [['MVP_CONTRACT.md', 70], ['GOLDEN_SCENARIOS.md', 70], ['TRAIN_CARD.md', 45]]) {
+    const body = readFileSync(new URL('../templates/' + name, import.meta.url), 'utf8');
+    assert.ok(body.replace(/\r?\n$/, '').split(/\r?\n/).length <= limit, name);
+  }
+  for (const path of ['../skills/train-gate/SKILL.md', '../templates/TRAIN_CARD.md']) {
+    const body = readFileSync(new URL(path, import.meta.url), 'utf8');
+    for (const check of ['Data & Split Integrity', 'Fair Baseline', 'Closed-Loop Reality', 'Minimal Loop First', 'Single-Factor Discipline']) {
+      assert.ok(body.includes(check), path + ': ' + check);
+    }
+  }
+  for (const path of ['../skills/trajectory-triage/SKILL.md', '../templates/GOLDEN_SCENARIOS.md']) {
+    const body = readFileSync(new URL(path, import.meta.url), 'utf8');
+    for (const field of ['context_snapshot', 'chosen_action', 'public_rationale', 'actual_feedback']) {
+      assert.ok(body.includes(field), path + ': ' + field);
+    }
+  }
+});

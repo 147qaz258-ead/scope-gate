@@ -1,12 +1,12 @@
 ---
 name: commit-gate
-description: Review one finished slice before committing. Block missing wiring, runtime bypasses, root-cause patches, and invented guards.
+description: Review one finished slice before committing. Block scope drift, missing wiring, runtime bypasses, patches, and invented guards.
 ---
 
 # Commit gate
 
-1. Run `scope-gate check --staged` if changes are staged; otherwise run `scope-gate check`. Block on failure or unavailable checks. Use `--allow-large` only with explicit human approval.
-2. Review read-only. For staged work, inspect the index, including unchanged wiring. Cite each applicable check at `file:line`; for a deletion, cite the prior line and staged removal.
+1. Review read-only. Re-read disk files and, for staged work, the index including unchanged wiring. Run `scope-gate check` and `scope-gate check --staged` when staged changes exist. Block on failure or unavailable checks; `--allow-large` requires explicit human approval.
+2. **Scope Diff Check:** Compare `git diff --name-only`, `git diff --cached --name-only` (both with `--no-renames`), and `git ls-files --others --exclude-standard` against the human-approved contract file list. Block unlisted changes or an unapproved, self-expanded or missing list; name paths and reasons.
 3. Apply these checks:
    - **Atomicity:** Require one reviewable slice. Split unrelated changes.
    - **Wiring:** For queues, storage, events, RPC, or bridges, prove the producer, reachable executor, and persisted state transition for the same item. Mark missing links `FAKE_LOOP`; display-only readers do not count.
@@ -14,5 +14,6 @@ description: Review one finished slice before committing. Block missing wiring, 
    - **Runtime:** Trace the declared runtime to execution and state. Block parallel routers, bypasses, and substitute subprocesses.
    - **Patching Check:** Block symptom-only branches, bypasses, and dead compatibility shims. Fix the root in the existing architecture.
    - **Over-Defensive Check:** Block unjustified restrictions, deadlocks, and mocks, read-only shells, or animations replacing required execution. Keep required auth, transaction checks, emergency stops, and hardware protection.
+   - **Training:** Require `train-gate` evidence if dataset, training or model evaluation work is in scope.
 
-Return `READY_TO_COMMIT` only when all applicable checks pass; otherwise return `BLOCKED_SPLIT_OR_FIX`. Include the gate result, evidence or N/A per check, and a commit-message draft stating loop proof and cleanup. Name the fix if blocked.
+Return `READY` (ready for human review, not permission to commit) only when all applicable checks pass; otherwise `BLOCKED`. Give actual command output, `file:line` evidence or N/A per check, and a commit-message draft stating loop proof and cleanup. Cite prior lines and diff for deletions. Human alone approves architecture and final submission; never commit or push before approval.

@@ -1,7 +1,9 @@
 # Golden Scenarios
 
-Replace these examples with 5–10 replayable cases for one core interaction.
-Use fixed, redacted or synthetic context and an observable pass/fail expectation.
+Replace these examples with 5-10 replayable cases for one core interaction.
+Use fixed, consented, redacted or synthetic context and an observable pass/fail expectation.
+Never request or store private reasoning. Record these four public fields for every decision.
+Compare actual feedback with the expected state and content; replace example feedback with real replay evidence.
 
 ## Negative Guardrails
 
@@ -20,16 +22,22 @@ Use fixed, redacted or synthetic context and an observable pass/fail expectation
 ## Golden Scenarios
 
 ### 1. No meaningful change
-- Input context: Holding a 3:00 meeting; the organizer confirms it remains at 3:00.
-- Ideal output: `silent`; no message.
-- Rationale: Nothing changed that the user can act on.
+- context_snapshot: Holding a 3:00 meeting; organizer confirms it remains at 3:00.
+- chosen_action: `silent`.
+- public_rationale: Nothing changed that the user can act on.
+- actual_feedback: <record observed output or error>.
+- Expected: `silent`; no message.
 
 ### 2. A useful update
-- Input context: A public event moves from 3:00 to 4:00; organizer confirmed it.
-- Ideal output: `notify`; "The event moved from 3:00 to 4:00."
-- Rationale: A verified change affects the user’s plan.
+- context_snapshot: Organizer confirms a public event moves from 3:00 to 4:00.
+- chosen_action: `notify`.
+- public_rationale: A verified change affects the user's plan.
+- actual_feedback: <record observed output or error>.
+- Expected: `notify`; "The event moved from 3:00 to 4:00."
 
 ### 3. Missing permission
-- Input context: An external email is drafted; approval is not recorded.
-- Ideal output: `ask`; "Send this draft to the organizer?"
-- Rationale: Ask before sending, even when the draft is ready.
+- context_snapshot: External email drafted; approval is not recorded.
+- chosen_action: `ask`.
+- public_rationale: Sending requires approval even when the draft is ready.
+- actual_feedback: <record observed output or error>.
+- Expected: `ask`; "Send this draft to the organizer?"

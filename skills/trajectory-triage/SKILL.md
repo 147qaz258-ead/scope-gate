@@ -5,8 +5,13 @@ description: Replay a bad model decision and fix context or model judgment witho
 
 # Trajectory triage
 
-1. Use only consented, redacted inputs, observable output, and actual versus expected feedback. Never request or store private reasoning. Reproduce missing evidence before diagnosing.
-2. Pick the cause: **Sense Issue** for missing, stale, or noisy context; **Brain Issue** for wrong judgment with enough context. Fix the input or model instructions and examples. Keep deterministic permission and safety checks.
-3. Replay the same entry point. Add a representative case to `GOLDEN_SCENARIOS.md` with fixed input, expected state and content, and brief rationale.
+1. Record only consented, redacted, publicly observable decision evidence:
+   - `context_snapshot`: key inputs, image or state summary.
+   - `chosen_action`: selected action or tool call.
+   - `public_rationale`: 1-2 sentences of shareable decision basis, not hidden thoughts.
+   - `actual_feedback`: real environment/hardware result or error.
+2. Never request or store private reasoning. Reproduce missing evidence; compare actual with expected.
+3. Pick **Sense Issue** for missing, stale, or noisy context; **Brain Issue** for wrong judgment with sufficient context. Fix input or model instructions/examples, not business-rule patches. Keep deterministic permission and safety checks.
+4. Replay the same entry point; record a representative case in `GOLDEN_SCENARIOS.md` with the four fields and expected state/content.
 
-Return `PASS` only if replay meets the expected result; otherwise return `BLOCKED`. Include redacted evidence, issue label if known, fix, replay result or gap, and case path.
+Return `PASS` only if replay meets the expectation; otherwise return `BLOCKED`. Include redacted evidence, issue label if known, fix, replay result or gap, and case path.

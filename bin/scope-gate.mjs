@@ -11,13 +11,14 @@ const templates = fileURLToPath(new URL('../templates/', import.meta.url));
 
 function parseArgs([command, ...args]) {
   if (command !== 'init' && command !== 'check') {
-    throw new Error('Usage: scope-gate init [dir] [--force] [--ai-native] or scope-gate check [dir] [--staged] [--max-files=8] [--max-lines=400] [--allow-large] [--strict-shadows]');
+    throw new Error('Usage: scope-gate init [dir] [--force] [--ai-native] [--training] or scope-gate check [dir] [--staged] [--max-files=8] [--max-lines=400] [--allow-large] [--strict-shadows]');
   }
-  const options = { command, staged: false, force: false, aiNative: false, allowLarge: false, strictShadows: false, maxFiles: 8, maxLines: 400 };
+  const options = { command, staged: false, force: false, aiNative: false, training: false, allowLarge: false, strictShadows: false, maxFiles: 8, maxLines: 400 };
   let dir;
   for (const arg of args) {
     if (command === 'init' && arg === '--force') options.force = true;
     else if (command === 'init' && arg === '--ai-native') options.aiNative = true;
+    else if (command === 'init' && arg === '--training') options.training = true;
     else if (command === 'check' && arg === '--staged') options.staged = true;
     else if (command === 'check' && arg === '--allow-large') options.allowLarge = true;
     else if (command === 'check' && arg === '--strict-shadows') options.strictShadows = true;
@@ -33,9 +34,11 @@ function parseArgs([command, ...args]) {
   return { ...options, dir: resolve(dir ?? '.') };
 }
 
-function init({ dir, force, aiNative }) {
+function init({ dir, force, aiNative, training }) {
   mkdirSync(dir, { recursive: true });
-  const names = aiNative ? [...documents, 'GOLDEN_SCENARIOS.md'] : documents;
+  const names = [...documents];
+  if (aiNative) names.push('GOLDEN_SCENARIOS.md');
+  if (training) names.push('TRAIN_CARD.md');
   for (const name of names) {
     const target = join(dir, name);
     try {
@@ -107,11 +110,11 @@ function lines(text) {
   return text === '' ? [] : text.replace(/\r?\n$/, '').split(/\r?\n/);
 }
 
-// Ignore fenced code examples: only live checkboxes in the named section count.
-function verificationStage(contractLines) {
-  let inGate = false;
+// Ignore fenced examples when reading a live level-two contract section.
+function sectionLines(contractLines, name) {
+  let found = false;
   let fence = null;
-  const boxes = [];
+  const result = [];
   for (const line of contractLines) {
     const marker = /^ {0,3}(~{3,}|\x60{3,})(.*)$/.exec(line);
     if (marker) {
@@ -122,11 +125,18 @@ function verificationStage(contractLines) {
     if (fence) continue;
     const heading = /^ {0,3}(#{1,6})[ \t]+(.+?)\s*$/.exec(line);
     if (heading && heading[1].length <= 2) {
-      const startsGate = heading[1] === '##' && heading[2].replace(/\s+#+\s*$/, '') === 'Verification Gate';
-      if (inGate) break;
-      inGate = startsGate;
+      if (found) break;
+      found = heading[1] === '##' && heading[2].replace(/\s+#+\s*$/, '') === name;
+      continue;
     }
-    if (!inGate) continue;
+    if (found) result.push(line);
+  }
+  return found ? result : null;
+}
+
+function verificationStage(contractLines) {
+  const boxes = [];
+  for (const line of sectionLines(contractLines, 'Verification Gate') ?? []) {
     const box = /^\s*[-*+][ \t]+\[([ xX])\](?:[ \t]|$)/.exec(line);
     if (box) boxes.push(box[1] !== ' ');
   }
@@ -134,6 +144,24 @@ function verificationStage(contractLines) {
     throw new Error('No verification checkboxes under ## Verification Gate. Add at least one unchecked human acceptance item.');
   }
   return boxes.every(Boolean) ? 'STAGE_2_VERIFIED' : 'STAGE_1_UNVERIFIED';
+}
+
+function approvedFiles(contractLines) {
+  const plan = sectionLines(contractLines, 'Slice Plan');
+  if (plan === null) return null; // Legacy contracts retain the original checks.
+  const files = new Set();
+  for (const line of plan) {
+    if (!/^\s*[-*+]\s+File:/i.test(line)) continue;
+    const match = /^\s*-\s+File:\s+\x60([^\x60]+)\x60\s*$/.exec(line);
+    const path = match?.[1];
+    if (!path || /[\\:*?\[\]<>|\x00-\x1f]/.test(path) ||
+        path.split('/').some((part) => !part || part === '.' || part === '..')) {
+      throw new Error('Invalid Slice Plan File entry: ' + line + '. Use an exact repo-relative path with forward slashes.');
+    }
+    files.add(path);
+  }
+  if (!files.size) throw new Error('Slice Plan has no File entries. List exact approved paths.');
+  return files;
 }
 
 function frozenKeywords(parking) {
@@ -171,7 +199,7 @@ function addedUntrackedLines(dir, path) {
   return lines(text).map((line, index) => [index + 1, line]);
 }
 
-function changeReport({ dir, staged, maxFiles, maxLines, allowLarge }, keywords) {
+function changeReport({ dir, staged, maxFiles, maxLines, allowLarge }, keywords, allowedFiles) {
   const diff = ['diff', ...(staged ? ['--cached'] : []), '--relative', '--no-renames',
     '--no-ext-diff', '--no-textconv', '--no-color'];
   const splitPaths = (value) => value.split('\0').filter(Boolean);
@@ -199,6 +227,11 @@ function changeReport({ dir, staged, maxFiles, maxLines, allowLarge }, keywords)
     }
   }
   const errors = [...hits.values()];
+  if (allowedFiles) {
+    for (const path of changes.keys()) {
+      if (!allowedFiles.has(path)) errors.push('Scope Diff Check: ' + path + ' is outside the Slice Plan file list.');
+    }
+  }
   if (!allowLarge && changes.size > maxFiles) errors.push(changes.size + ' changed files exceeds the limit of ' + maxFiles + '. Split the change.');
   if (!allowLarge && addedCount > maxLines) errors.push(addedCount + ' added lines exceeds the limit of ' + maxLines + '. Cut scope or split the change.');
   return { errors, summary: changes.size + ' changed files, ' + addedCount + ' added lines' };
@@ -263,8 +296,9 @@ function check(options) {
     throw new Error('MVP_CONTRACT.md exceeds 80 lines (' + contractLines.length + '). Shorten it to one page.');
   }
   const stage = verificationStage(contractLines);
+  const allowedFiles = approvedFiles(contractLines);
   const keywords = stage === 'STAGE_1_UNVERIFIED' ? frozenKeywords(parking) : [];
-  const { errors, summary } = inGit ? changeReport(options, keywords) :
+  const { errors, summary } = inGit ? changeReport(options, keywords, allowedFiles) :
     { errors: [], summary: 'not in a Git worktree; diff checks skipped' };
   const warnings = shadowWarnings(dir, staged);
   if (options.strictShadows && warnings.length) errors.push('Resolve shadow modules or rerun without --strict-shadows.');
